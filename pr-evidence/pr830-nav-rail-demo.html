@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>PR #830 提问导航条 · 交互流程示意（时间驱动，?t=毫秒）</title>
+<style>
+  /* 色值取自 themes/colors.ts 默认主题对应 token,与实现一致;演示文本为占位内容 */
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 1040px; height: 620px; overflow: hidden; }
+  body { font-family: -apple-system, "PingFang SC", sans-serif; background: #ececea; padding: 24px; }
+  .row { display: flex; gap: 24px; }
+  .panel { width: 484px; border-radius: 12px; overflow: hidden; border: 1px solid #d7d7d4; }
+  .panel h2 { font-size: 12px; font-weight: 500; padding: 8px 14px; }
+  .light h2 { background: #fafafa; color: #737373; border-bottom: 1px solid #d7d7d4; }
+  .dark h2 { background: #232322; color: #a3a3a3; border-bottom: 1px solid #3c3c3a; }
+  .chat { position: relative; height: 460px; overflow: hidden; }
+  .light .chat { background: #ffffff; }
+  .dark .chat { background: #1c1c1b; }
+  .content { position: absolute; left: 52px; right: 28px; top: 0; will-change: transform; padding: 20px 0 80px; }
+
+  .bubble { max-width: 78%; margin-left: auto; border-radius: 14px; padding: 8px 12px;
+            font-size: 13px; margin-bottom: 14px; width: fit-content; }
+  .light .bubble { background: #f0f0ee; color: #262626; }
+  .dark .bubble { background: #2e2e2c; color: #d4d4d4; }
+  .ans { height: 8px; border-radius: 4px; margin-bottom: 9px; }
+  .light .ans { background: #e8e8e6; }
+  .dark .ans { background: #2a2a28; }
+  .gap { height: 18px; }
+
+  /* ── 导航条 ── */
+  .rail { position: absolute; left: 8px; top: 0; bottom: 0; width: 24px;
+          display: flex; flex-direction: column; justify-content: center; }
+  .tick { height: 9px; display: flex; align-items: center; }
+  .tick i { display: block; height: 2px; width: 12px; border-radius: 999px; }
+  .light .tick i { background: #d7d7d4; }
+  .dark .tick i { background: #3c3c3a; }
+  .light .tick.inview i { background: #262626; }
+  .dark .tick.inview i { background: #d4d4d4; }
+  .tick.active i { width: 16px; }
+  .light .tick.active i { background: #262626; }
+  .dark .tick.active i { background: #d4d4d4; }
+
+  /* ── 悬停预览卡 ── */
+  .card { position: absolute; left: 38px; width: 290px; border-radius: 12px;
+          padding: 8px 12px; font-size: 13px; line-height: 1.45; opacity: 0;
+          box-shadow: 0 4px 12px rgba(0,0,0,.12); z-index: 3; }
+  .light .card { background: #ffffff; color: #262626; border: 1px solid #d7d7d4; }
+  .dark .card { background: #262624; color: #d4d4d4; border: 1px solid #3c3c3a; }
+  .card b { display: block; font-weight: 500; white-space: nowrap; overflow: hidden;
+            text-overflow: ellipsis; margin-bottom: 4px; }
+  .card p { opacity: .5; line-height: 1.62;
+            display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+
+  /* ── 演示光标 ── */
+  .cursor { position: absolute; width: 14px; height: 14px; border-radius: 50%; z-index: 4;
+            transform: translate(-50%,-50%); opacity: 0; }
+  .light .cursor { background: rgba(38,38,38,.35); border: 2px solid rgba(38,38,38,.7); }
+  .dark .cursor { background: rgba(212,212,212,.35); border: 2px solid rgba(212,212,212,.75); }
+  .ripple { position: absolute; border-radius: 50%; z-index: 4;
+            transform: translate(-50%,-50%); opacity: 0; }
+  .light .ripple { border: 2px solid rgba(38,38,38,.5); }
+  .dark .ripple { border: 2px solid rgba(212,212,212,.55); }
+
+  .cap { font-size: 12px; padding: 12px 16px 0; line-height: 1.6; color: #737373; }
+  .cap b { color: #262626; font-weight: 500; }
+</style>
+</head>
+<body>
+<div class="row" id="row"></div>
+<div class="cap" id="cap"></div>
+
+<script>
+// ── 数据(脱敏占位;第 4 轮为超长回答,用于演示"屏显几轮只亮几根") ──
+const TURNS = [
+  { q: '帮我给列表页加上无限滚动', ans: 3,
+    a: '可以在列表容器底部放一个哨兵元素，用 IntersectionObserver 监听它进入视口时触发下一页请求；配合去重与加载态标记，避免快速滚动时重复拉取……' },
+  { q: '滚动到底部时偶尔会重复请求，怎么修', ans: 2,
+    a: '在触发处加一个 inFlight 标记，请求返回前忽略后续触发；同时把游标更新放在响应落地之后，防止并发触发拿到同一页游标……' },
+  { q: '这个接口偶发超时，帮我排查一下', ans: 3,
+    a: '先看链路：网关日志里同一时段是否有慢查询告警。如果超时集中在冷启动后的第一批请求，大概率是连接池预热不足……' },
+  { q: '把整个排查过程整理成一份详细文档', ans: 26,
+    a: '按时间线整理：现象与影响面、初步假设、逐项排除过程、根因定位、修复方案与验证结果，附上关键日志与监控截图的索引……' },
+  { q: '按你说的改了，帮我再看下重试逻辑', ans: 2,
+    a: '重试要区分幂等与非幂等请求：读接口可以带退避重试，写接口需要幂等键……' },
+  { q: '加个单测覆盖重试的边界情况', ans: 3,
+    a: '边界至少四种：首次即成功、重试后成功、达到上限失败、退避期间被取消……' },
+];
+const HOVER_TURN = 1;   // 悬停/点击目标:第 2 条提问
+
+// ── 构建两个面板(Light / Dark 同步驱动) ──
+const row = document.getElementById('row');
+function buildPanel(mode, title) {
+  const panel = document.createElement('div');
+  panel.className = 'panel ' + mode;
+  panel.innerHTML = '<h2>' + title + '</h2><div class="chat">'
+    + '<div class="content"></div><div class="rail"></div>'
+    + '<div class="card"><b></b><p></p></div>'
+    + '<div class="cursor"></div><div class="ripple"></div></div>';
+  const content = panel.querySelector('.content');
+  const widths = [88, 94, 76, 90, 68];
+  TURNS.forEach((turn, i) => {
+    const b = document.createElement('div');
+    b.className = 'bubble'; b.textContent = turn.q;
+    content.appendChild(b);
+    for (let k = 0; k < turn.ans; k++) {
+      const a = document.createElement('div');
+      a.className = 'ans'; a.style.width = widths[(i + k) % 5] + '%';
+      content.appendChild(a);
+    }
+    const g = document.createElement('div'); g.className = 'gap';
+    content.appendChild(g);
+  });
+  const rail = panel.querySelector('.rail');
+  const ticks = TURNS.map(() => {
+    const el = document.createElement('div'); el.className = 'tick';
+    el.innerHTML = '<i></i>'; rail.appendChild(el); return el;
+  });
+  row.appendChild(panel);
+  return { panel, content, rail, ticks,
+           card: panel.querySelector('.card'),
+           cursor: panel.querySelector('.cursor'),
+           ripple: panel.querySelector('.ripple') };
+}
+const panels = [
+  buildPanel('light', 'Light · 交互流程示意（演示文本为占位内容）'),
+  buildPanel('dark',  'Dark · 同一套语义 token 自动翻转'),
+];
+
+// ── 几何(两面板布局一致,量 Light 即可) ──
+const bubbles = [...panels[0].content.querySelectorAll('.bubble')];
+const tops = bubbles.map(el => el.offsetTop);                 // 轮次起点
+const contentEnd = panels[0].content.scrollHeight;
+const extents = tops.map((top, i) => [top, i + 1 < tops.length ? tops[i + 1] : contentEnd]);
+
+const VIEW_H = 460, FUDGE = 40, BOTTOM_EDGE = 8;
+const S1 = tops[3] - 60;                 // 滚动阶段第一落点:长回答轮临近顶部
+const S2 = tops[3] + 40;                 // 深入长回答区间:仅该轮在屏 → 只亮 1 根
+const S_JUMP = Math.max(tops[HOVER_TURN] - 12, 0);   // 点击跳转落点(12px 边距)
+
+// ── 时间轴(毫秒) ──
+// 0-1800     空闲:整条 40%
+// 1800-4200  滚动至 S1:全亮,范围/当前项随动
+// 4200-6200  继续滚入长回答区间(S2),停留 → 只亮 1 根
+// 7000-9300  光标移到刻度2,悬停弹预览卡
+// 9300-10800 点击(涟漪),平滑跳回该轮顶部
+// 10800-14000 静止 2s 后回落 40%
+const T_END = 14000;
+const t = Math.min(Math.max(Number(new URLSearchParams(location.search).get('t') || 0), 0), T_END);
+
+const clamp01 = x => Math.min(Math.max(x, 0), 1);
+const easeIO = x => x < .5 ? 4*x*x*x : 1 - Math.pow(-2*x + 2, 3)/2;
+const seg = (t0, t1) => clamp01((t - t0) / (t1 - t0));
+const lerp = (a, b, x) => a + (b - a) * x;
+
+let scroll;
+if (t < 1800) scroll = 0;
+else if (t < 4200) scroll = lerp(0, S1, easeIO(seg(1800, 4200)));
+else if (t < 6200) scroll = lerp(S1, S2, easeIO(seg(4200, 6200)));
+else if (t < 9600) scroll = S2;
+else if (t < 10800) scroll = lerp(S2, S_JUMP, easeIO(seg(9600, 10800)));
+else scroll = S_JUMP;
+
+// 当前项:最后一条越过阈值线(top+40)的提问;点击后乐观标记
+let active = 0;
+tops.forEach((top, i) => { if (top <= scroll + FUDGE) active = i; });
+if (t >= 9600) active = HOVER_TURN;
+// 屏显范围:轮次区间与有效视口相交(阈值线以下、底缘 8px 以上)
+const vTop = scroll + FUDGE, vBottom = scroll + VIEW_H - BOTTOM_EDGE;
+const inview = extents.map(([a, b]) => b > vTop && a < vBottom);
+
+// 导航条整体透明度
+let railOpacity;
+if (t < 1800) railOpacity = 0.4;
+else if (t < 12400) railOpacity = 1;
+else railOpacity = lerp(1, 0.4, seg(12400, 13400));
+
+// 刻度屏幕坐标(rail 纵向居中,纵距 9px)
+const railTopPx = (VIEW_H - TURNS.length * 9) / 2;
+const tickY = i => railTopPx + i * 9 + 4.5;
+
+// 光标 / 点击时序
+const cx0 = 330, cy0 = 330, cx1 = 16, cy1 = tickY(HOVER_TURN);
+const move = easeIO(seg(7000, 8000));
+const cursorX = lerp(cx0, cx1, move), cursorY = lerp(cy0, cy1, move);
+const cursorOpacity = clamp01(seg(6800, 7300)) * (1 - clamp01(seg(11000, 11600)));
+const press = t >= 9300 && t < 9600 ? 0.7 : 1;
+const rp = seg(9350, 9900);
+const cardOpacity = clamp01(seg(8000, 8400)) * (1 - clamp01(seg(9900, 10200)));
+
+// ── 应用到两个面板 ──
+for (const p of panels) {
+  p.content.style.transform = 'translateY(' + (-scroll) + 'px)';
+  p.ticks.forEach((el, i) => {
+    el.className = 'tick' + (inview[i] ? ' inview' : '') + (i === active ? ' active' : '');
+  });
+  p.rail.style.opacity = railOpacity;
+  p.card.querySelector('b').textContent = TURNS[HOVER_TURN].q;
+  p.card.querySelector('p').textContent = TURNS[HOVER_TURN].a;
+  p.card.style.top = (cy1 - 20) + 'px';
+  p.card.style.opacity = cardOpacity;
+  p.cursor.style.left = cursorX + 'px';
+  p.cursor.style.top = cursorY + 'px';
+  p.cursor.style.opacity = cursorOpacity;
+  p.cursor.style.transform = 'translate(-50%,-50%) scale(' + press + ')';
+  p.ripple.style.left = cx1 + 'px'; p.ripple.style.top = cy1 + 'px';
+  p.ripple.style.width = p.ripple.style.height = lerp(10, 44, rp) + 'px';
+  p.ripple.style.opacity = rp > 0 && rp < 1 ? (1 - rp) * 0.9 : 0;
+}
+
+// 阶段说明
+let phase;
+if (t < 1800) phase = '<b>空闲</b>：静止 2s 后导航条整体减淡至 40%（与全局滚动条自动隐藏同一习语）';
+else if (t < 4200) phase = '<b>滚动</b>：导航条全亮；屏上可见轮次提亮，当前阅读位置加长至 16px，随滚动实时更新';
+else if (t < 7000) phase = '<b>范围高亮跟随屏显内容</b>：滚入长回答区间后当前屏只露出这 1 轮 → 只提亮这 1 根刻度';
+else if (t < 9600) phase = '<b>悬停刻度</b>：弹出预览卡 = 提问（加粗一行）+ 回答摘要（≤3 行，已剥 Markdown 标记）';
+else if (t < 10800) phase = '<b>点击</b>：平滑滚动到该轮顶部（留 12px 边距），点击项即刻标记为当前项';
+else phase = '<b>静止 2s</b>：整条回落至 40%；Light / Dark 为同一套语义 token 自动翻转';
+document.getElementById('cap').innerHTML = phase;
+</script>
+</body>
+</html>
