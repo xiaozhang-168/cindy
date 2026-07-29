@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>PR #830 提问导航条 · 界面效果示意</title>
+<style>
+  /* 色值取自 themes/colors.ts 默认主题的对应 token,与实现一致 */
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, "PingFang SC", sans-serif; background: #ececea; padding: 32px; }
+  h1 { font-size: 16px; font-weight: 500; color: #262626; margin-bottom: 6px; }
+  .note { font-size: 12px; color: #737373; margin-bottom: 20px; }
+  .row { display: flex; gap: 24px; flex-wrap: wrap; }
+  .panel { width: 460px; border-radius: 12px; overflow: hidden; border: 1px solid #d7d7d4; }
+  .panel h2 { font-size: 12px; font-weight: 500; padding: 8px 14px; }
+  .light h2 { background: #fafafa; color: #737373; border-bottom: 1px solid #d7d7d4; }
+  .dark h2 { background: #232322; color: #a3a3a3; border-bottom: 1px solid #3c3c3a; }
+  .chat { position: relative; height: 400px; padding: 20px 40px 20px 56px; }
+  .light .chat { background: #ffffff; }
+  .dark .chat { background: #1c1c1b; }
+
+  /* ── 导航条:左缘刻度列 ── */
+  .rail { position: absolute; left: 8px; top: 0; bottom: 0; width: 24px;
+          display: flex; flex-direction: column; justify-content: center; }
+  .tick { height: 9px; display: flex; align-items: center; }        /* 纵距 9px */
+  .tick i { display: block; height: 2px; width: 12px; border-radius: 999px; }
+  .light .tick i { background: #d7d7d4; }                            /* --border-default */
+  .dark  .tick i { background: #3c3c3a; }
+  .tick.inview i { width: 12px; }
+  .light .tick.inview i { background: #262626; }                     /* --text-primary:屏上轮次提亮 */
+  .dark  .tick.inview i { background: #d4d4d4; }
+  .tick.active i { width: 16px; }                                    /* 当前项加长至 16px */
+  .rail.idle { opacity: .4; }                                        /* 空闲 2s 后整条减淡 40% */
+
+  /* ── 悬停预览卡:popover 面色,提问加粗一行 + 回答摘要 ── */
+  .card { position: absolute; left: 38px; top: 118px; width: 300px; border-radius: 12px;
+          padding: 8px 12px; font-size: 13px; line-height: 1.45;
+          box-shadow: 0 4px 12px rgba(0,0,0,.12); }
+  .light .card { background: #ffffff; color: #262626; border: 1px solid #d7d7d4; }
+  .dark  .card { background: #262624; color: #d4d4d4; border: 1px solid #3c3c3a; }
+  .card b { display: block; font-weight: 500; white-space: nowrap; overflow: hidden;
+            text-overflow: ellipsis; margin-bottom: 4px; }
+  .card p { opacity: .5; line-height: 1.62;
+            display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+
+  /* ── 聊天内容示意 ── */
+  .bubble { max-width: 70%; margin-left: auto; border-radius: 14px; padding: 8px 12px;
+            font-size: 13px; margin-bottom: 14px; width: fit-content; }
+  .light .bubble { background: #f0f0ee; color: #262626; }
+  .dark  .bubble { background: #2e2e2c; color: #d4d4d4; }
+  .ans { height: 8px; border-radius: 4px; margin-bottom: 9px; }
+  .light .ans { background: #e8e8e6; }
+  .dark  .ans { background: #2a2a28; }
+  .cap { font-size: 11px; color: #737373; padding: 10px 14px 14px; line-height: 1.7; }
+  .light .cap { background: #fafafa; border-top: 1px solid #d7d7d4; }
+  .dark  .cap { background: #232322; border-top: 1px solid #3c3c3a; color: #a3a3a3; }
+</style>
+</head>
+<body>
+<h1>PR #830 · 聊天区提问导航条 — 界面效果示意（Light / Dark）</h1>
+<p class="note">色值均取自 themes/colors.ts 默认主题对应 token（--border-default / --text-primary / popover 面色族），与实现一致；实际渲染随主题切换。</p>
+<div class="row">
+
+  <div class="panel light">
+    <h2>Light · 悬停刻度（全亮态 + 预览卡）</h2>
+    <div class="chat">
+      <div class="rail">
+        <div class="tick"><i></i></div>
+        <div class="tick"><i></i></div>
+        <div class="tick"><i></i></div>
+        <div class="tick"><i></i></div>
+        <div class="tick inview active"><i></i></div>
+        <div class="tick inview"><i></i></div>
+        <div class="tick"><i></i></div>
+        <div class="tick"><i></i></div>
+        <div class="tick"><i></i></div>
+        <div class="tick"><i></i></div>
+      </div>
+      <div class="card">
+        <b>帮我给列表页加上无限滚动</b>
+        <p>可以在列表容器底部放一个哨兵元素，用 IntersectionObserver 监听它进入视口时触发下一页请求；配合去重与加载态标记，避免快速滚动时重复拉取。分页游标建议由服务端返回……</p>
+      </div>
+      <div class="bubble">帮我给列表页加上无限滚动</div>
+      <div class="ans" style="width:88%"></div>
+      <div class="ans" style="width:94%"></div>
+      <div class="ans" style="width:76%"></div>
+      <div class="ans" style="width:90%"></div>
+      <div class="ans" style="width:60%"></div>
+      <div style="height:18px"></div>
+      <div class="bubble">滚动到底部时偶尔会重复请求，怎么修</div>
+      <div class="ans" style="width:84%"></div>
+      <div class="ans" style="width:70%"></div>
+    </div>
+    <div class="cap">
+      每条真实提问一根刻度：屏外轮次浅灰（--border-default），<b>屏上可见轮次提亮</b>（--text-primary），<b>当前阅读位置加长至 16px</b>；悬停弹出 popover 面色预览卡 = 提问（加粗一行）+ 回答摘要（≤3 行，已剥 Markdown 标记）。点击平滑滚动到该轮顶部，渲染窗口外的目标自动扩窗。
+    </div>
+  </div>
+
+  <div class="panel dark">
+    <h2>Dark · 同一套语义 token 自动翻转</h2>
+    <div class="chat">
+      <div class="rail">
+        <div class="tick"><i></i></div>
+        <div class="tick"><i></i></div>
+        <div class="tick"><i></i></div>
+        <div class="tick"><i></i></div>
+        <div class="tick inview active"><i></i></div>
+        <div class="tick inview"><i></i></div>
+        <div class="tick"><i></i></div>
+        <div class="tick"><i></i></div>
+        <div class="tick"><i></i></div>
+        <div class="tick"><i></i></div>
+      </div>
+      <div class="card">
+        <b>这个接口偶发超时，帮我排查一下</b>
+        <p>先看链路：网关日志里同一时段是否有慢查询告警。如果超时集中在冷启动后的第一批请求，大概率是连接池预热不足；可以把最小空闲连接数调高，并给首次建连加独立的超时预算……</p>
+      </div>
+      <div class="bubble">这个接口偶发超时，帮我排查一下</div>
+      <div class="ans" style="width:88%"></div>
+      <div class="ans" style="width:94%"></div>
+      <div class="ans" style="width:76%"></div>
+      <div class="ans" style="width:90%"></div>
+      <div class="ans" style="width:60%"></div>
+      <div style="height:18px"></div>
+      <div class="bubble">按你说的改了，帮我再看下重试逻辑</div>
+      <div class="ans" style="width:84%"></div>
+      <div class="ans" style="width:70%"></div>
+    </div>
+    <div class="cap">
+      显隐两档：滚动 / 鼠标滑到左缘 / 悬停刻度时全亮，静止 2s 整条减淡至 40%（与全局滚动条自动隐藏同一习语）；提问 &lt;4 条、左侧留白 &lt;44px 或纵向空间不足时整条不出场，绝不压到气泡或输入区。导航条完整覆盖导航时抑制旧"跳到上一条提问"chip，缺席或刻度截断时 chip 回归。
+    </div>
+  </div>
+
+</div>
+</body>
+</html>
